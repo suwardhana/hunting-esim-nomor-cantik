@@ -240,9 +240,9 @@ function generateAestheticNumbers() {
 
   // Generate all possible numbers
   const allNumbers = [
-    // ...patterns.trailingZeros(),
-    // ...patterns.trailingZerosFour(),
-    // ...patterns.repeatingPairs(),
+    ...patterns.trailingZeros(),
+    ...patterns.trailingZerosFour(),
+    ...patterns.repeatingPairs(),
     // ...patterns.sequential(),
     // ...patterns.palindrome(),
     // ...patterns.sameDigits(),
@@ -251,7 +251,7 @@ function generateAestheticNumbers() {
     // ...patterns.mirrorNumbers(),
     // ...patterns.geometricSequence(),
     // ...patterns.checkerboard(),
-    ...patterns.centralSymmetry(),
+    // ...patterns.centralSymmetry(),
     // ...patterns.aaaabb(),
     // ...patterns.aabbbb(),
     // ...patterns.aaaaab(),
