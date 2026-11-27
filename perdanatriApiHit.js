@@ -1,4 +1,12 @@
-const axios = require('axios');
+const API_CONFIG = {
+  baseUrl: 'https://ola-api.ioh.co.id/api/number',
+  brand: '3id',
+  ctype: 'sim',
+  category: '', // '' (semua), atau 'regular', 'SILVER', 'GOLD', 'PLATINUM' (note: filter SILVER sering kosong)
+  limit: 20,
+  concurrency: 10,
+  timeoutMs: 10000,
+};
 
 function generateAestheticNumbers() {
   const patterns = {
@@ -277,73 +285,88 @@ function generateAestheticNumbers() {
   return shuffle(uniqueNumbers).slice(0, 100);
   // return shuffle(uniqueNumbers);
 }
+async function fetchNumbersByTerm(term) {
+  const params = new URLSearchParams({
+    terms: term,
+    brand: API_CONFIG.brand,
+    ctype: API_CONFIG.ctype,
+    category: API_CONFIG.category,
+    limit: String(API_CONFIG.limit),
+  });
+
+  const response = await fetch(`${API_CONFIG.baseUrl}?${params.toString()}`, {
+    method: 'GET',
+    headers: {
+      'accept': 'application/json',
+      'accept-language': 'en-US,en;q=0.9,id-ID;q=0.8,id;q=0.7',
+      'referer': 'https://perdana.tri.co.id/',
+    },
+    signal: AbortSignal.timeout(API_CONFIG.timeoutMs),
+  });
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} for term ${term}`);
+  }
+
+  const payload = await response.json();
+  if (payload?.status !== 'success' || !Array.isArray(payload?.data?.numbers)) {
+    throw new Error(`Unexpected API response for term ${term}`);
+  }
+
+  return payload.data.numbers
+    .map(item => item.number || item.msisdn)
+    .filter(Boolean);
+}
+
 // API checking function
 async function checkNumbers() {
   const numbers = generateAestheticNumbers();
-  const validNumbers = [];
 
-  // Create an array of promises for concurrent requests
-  const promises = numbers.map(async (number) => {
-    const data = `phonenumber=${number}&type=physicalsim&sku=SILVER`;
+  const results = [];
+  let nextIndex = 0;
+  let failedCount = 0;
 
-    try {
-      const response = await axios({
-        method: 'post',
-        url: 'https://perdana.tri.co.id/sim/phonenumber/getlistbycategory?',
-        headers: {
-          'Accept': '*/*',
-          'Accept-Language': 'en-US,en;q=0.9,id-ID;q=0.8,id;q=0.7',
-          'Connection': 'keep-alive',
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'DNT': '1',
-          'Origin': 'https://perdana.tri.co.id',
-          'Referer': 'https://perdana.tri.co.id/beliperdana',
-          'Sec-Fetch-Dest': 'empty',
-          'Sec-Fetch-Mode': 'cors',
-          'Sec-Fetch-Site': 'same-origin',
-          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
-          'X-Requested-With': 'XMLHttpRequest',
-          'sec-ch-ua': '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"',
-          'sec-ch-ua-mobile': '?0',
-          'sec-ch-ua-platform': '"macOS"',
-          'Cookie': ''
-        },
-        data: data,
-        timeout: 10000
-      });
-      var tempValid = [];
-      if (response.data.success == "true") {
-        // repeat response.data.msisdn array
-        response.data.msisdn.forEach((msisdn) => {
-          tempValid.push(msisdn.MSISDN);
-        });
+  async function worker() {
+    while (nextIndex < numbers.length) {
+      const currentIndex = nextIndex++;
+      const term = numbers[currentIndex];
+      try {
+        const found = await fetchNumbersByTerm(term);
+        if (found.length > 0) {
+          results.push(found);
+        }
+      } catch (error) {
+        failedCount++;
       }
-      return tempValid;
-    } catch (error) {
-      return null; // Mark as invalid if request fails
     }
-  });
+  }
 
-  // Process all responses
-  const results = await Promise.all(promises);
-  return results.filter(number => number !== null);
+  const workerCount = Math.min(API_CONFIG.concurrency, numbers.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  if (failedCount > 0) {
+    console.warn(`Warning: ${failedCount} of ${numbers.length} requests failed.`);
+  }
+
+  return results;
 }
 
 function processAndSortNumbers(nestedArray) {
-  // Step 1: Flatten the nested array into a single-dimensional array
-  const flattenedArray = nestedArray.flat();
+  // Step 1: Flatten and deduplicate into a single-dimensional array
+  const flattenedArray = [...new Set(nestedArray.flat())];
 
   // Step 2: Sort the array by the length of each number (shortest first)
   const sortedArray = flattenedArray.sort((a, b) => a.length - b.length);
 
   return sortedArray;
 }
+
 // Run the check and output results
 checkNumbers()
   .then(validNumbers => {
-    console.log('Valid numbers:', processAndSortNumbers(validNumbers));
-
-    console.log('Total valid:', processAndSortNumbers(validNumbers).length);
+    const sortedNumbers = processAndSortNumbers(validNumbers);
+    console.log('Valid numbers:', sortedNumbers);
+    console.log('Total valid:', sortedNumbers.length);
   })
   .catch(error => {
     console.error('Error:', error);
